@@ -1,10 +1,14 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { motion, useScroll, useMotionValueEvent } from 'framer-motion'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useScroll, useMotionValueEvent } from 'framer-motion'
+
+const HERO_FRAME_COUNT = 240
+const HERO_FRAME_PREFIX = '/images/herosection/ezgif-frame-'
 
 const navItems = [
+  { label: 'About', href: '#about' },
+  { label: 'Services', href: '#services' },
   { label: 'Skills', href: '#skills' },
   { label: 'Projects', href: '#projects' },
-  { label: 'Services', href: '#services' },
   { label: 'Contact', href: '#contact' },
 ]
 
@@ -19,7 +23,7 @@ const skills = [
   },
   {
     title: 'Backend/DB',
-    items: ['Node.js', 'Express', 'MongoDB', 'JWT Authentication'],
+    items: ['Node.js', 'Express', 'MongoDB', 'SQL', 'JWT Authentication'],
   },
   {
     title: 'Tools',
@@ -98,22 +102,17 @@ const services = [
 ]
 
 function App() {
-  const [openStatusCards, setOpenStatusCards] = useState({})
-  const [openTechStackCards, setOpenTechStackCards] = useState({})
-  
-  const heroSectionRef = useRef(null)
   const [frameIndex, setFrameIndex] = useState(0)
   const loadedFramesRef = useRef(new Set([0]))
   const targetFrameRef = useRef(0)
   const rafIdRef = useRef(null)
   const preloadedImagesRef = useRef([])
 
-  // Assuming you have ~240 frames like your previous setup. You can adjust "length" here if you drop in more/less frames.
   const heroFrames = useMemo(
     () =>
-      Array.from({ length: 240 }, (_, index) => {
+      Array.from({ length: HERO_FRAME_COUNT }, (_, index) => {
         const frame = String(index + 1).padStart(3, '0')
-        return `/images/herosection/ezgif-frame-${frame}.png` // Update this path to where your new frames go
+        return `${HERO_FRAME_PREFIX}${frame}.png`
       }),
     []
   )
@@ -151,62 +150,70 @@ function App() {
 
   const { scrollYProgress } = useScroll()
 
-  useMotionValueEvent(scrollYProgress, 'change', (latest) => {
-    // latest goes from 0.0 at top of the page to 1.0 at bottom of the page
-    const frameFloat = latest * (heroFrames.length - 1)
-    targetFrameRef.current = Math.round(frameFloat)
+  const updateFrameFromProgress = useCallback(
+    (progress) => {
+      const normalizedProgress = Math.min(1, Math.max(0, progress))
+      const frameFloat = normalizedProgress * (heroFrames.length - 1)
+      targetFrameRef.current = Math.round(frameFloat)
 
-    if (rafIdRef.current) {
-      return
-    }
-
-    rafIdRef.current = requestAnimationFrame(() => {
-      rafIdRef.current = null
-
-      let nextFrame = targetFrameRef.current
-
-      if (!loadedFramesRef.current.has(nextFrame)) {
-        for (let offset = 1; offset < heroFrames.length; offset += 1) {
-          const lower = nextFrame - offset
-          const upper = nextFrame + offset
-
-          if (lower >= 0 && loadedFramesRef.current.has(lower)) {
-            nextFrame = lower
-            break
-          }
-
-          if (upper < heroFrames.length && loadedFramesRef.current.has(upper)) {
-            nextFrame = upper
-            break
-          }
-        }
+      if (rafIdRef.current) {
+        return
       }
 
-      setFrameIndex((currentFrame) => (currentFrame === nextFrame ? currentFrame : nextFrame))
-    })
+      rafIdRef.current = requestAnimationFrame(() => {
+        rafIdRef.current = null
+
+        let nextFrame = targetFrameRef.current
+
+        if (!loadedFramesRef.current.has(nextFrame)) {
+          for (let offset = 1; offset < heroFrames.length; offset += 1) {
+            const lower = nextFrame - offset
+            const upper = nextFrame + offset
+
+            if (lower >= 0 && loadedFramesRef.current.has(lower)) {
+              nextFrame = lower
+              break
+            }
+
+            if (upper < heroFrames.length && loadedFramesRef.current.has(upper)) {
+              nextFrame = upper
+              break
+            }
+          }
+        }
+
+        setFrameIndex((currentFrame) => (currentFrame === nextFrame ? currentFrame : nextFrame))
+      })
+    },
+    [heroFrames.length]
+  )
+
+  useMotionValueEvent(scrollYProgress, 'change', (latest) => {
+    updateFrameFromProgress(latest)
   })
 
-  const toggleProjectStatus = (projectTitle) => {
-    setOpenStatusCards((prev) => ({
-      ...prev,
-      [projectTitle]: !prev[projectTitle],
-    }))
-  }
+  useEffect(() => {
+    const syncFrameWithPagePosition = () => {
+      updateFrameFromProgress(scrollYProgress.get())
+    }
 
-  const toggleProjectTechStack = (projectTitle) => {
-    setOpenTechStackCards((prev) => ({
-      ...prev,
-      [projectTitle]: !prev[projectTitle],
-    }))
-  }
+    syncFrameWithPagePosition()
+    window.addEventListener('resize', syncFrameWithPagePosition)
+    window.addEventListener('hashchange', syncFrameWithPagePosition)
+
+    return () => {
+      window.removeEventListener('resize', syncFrameWithPagePosition)
+      window.removeEventListener('hashchange', syncFrameWithPagePosition)
+    }
+  }, [scrollYProgress, updateFrameFromProgress])
 
   return (
     <div className="relative min-h-screen overflow-x-hidden bg-zinc-950 text-zinc-100">
-      {/* Global Scroll Animation Background */}
+      {/* Frame-by-frame scroll-reactive hero background */}
       <div className="fixed inset-0 z-0">
         <img
           src={heroFrames[frameIndex] || heroFrames[0]}
-          alt="Full page scroll-reactive background"
+          alt="Frame-by-frame scroll background"
           className="h-full w-full object-cover"
           loading="eager"
           decoding="sync"
@@ -235,10 +242,7 @@ function App() {
       </header>
 
       <main id="home" className="relative z-10 mx-auto flex w-full max-w-6xl flex-col gap-16 px-4 py-12 sm:px-6 sm:py-16">
-        <section
-          ref={heroSectionRef}
-          className="relative flex min-h-[90vh] flex-col items-center justify-center text-center"
-        >
+        <section className="relative flex min-h-[90vh] flex-col items-center justify-center text-center">
           <div className="relative p-8 sm:p-12 w-full">
             <p className="mb-3 inline-flex rounded-full border border-cyan-200/40 bg-cyan-300/12 px-3 py-1 text-xs uppercase tracking-[0.22em] text-cyan-100">
               Full Stack Developer • AI Enthusiast
@@ -264,6 +268,36 @@ function App() {
                 Contact Me
               </a>
             </div>
+          </div>
+        </section>
+
+        <section
+          id="about"
+          className="rounded-3xl border border-white/15 bg-white/[0.07] p-6 backdrop-blur-2xl sm:p-8"
+        >
+          <h2 className="text-2xl font-semibold sm:text-3xl">About Me</h2>
+          <p className="mt-3 max-w-3xl text-sm leading-relaxed text-zinc-300 sm:text-base">
+            I am Harinandhan K Baiju, a developer focused on building practical digital products that
+            balance clean user experience with solid engineering.
+          </p>
+          <p className="mt-3 max-w-3xl text-sm leading-relaxed text-zinc-300 sm:text-base">
+            I enjoy turning ideas into production-ready web experiences using full-stack development,
+            data thinking, and AI-powered workflows.
+          </p>
+        </section>
+
+        <section id="services" className="space-y-6">
+          <h2 className="text-2xl font-semibold sm:text-3xl">Services</h2>
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+            {services.map((service) => (
+              <article
+                key={service.title}
+                className="rounded-2xl border border-white/15 bg-white/[0.06] p-5 backdrop-blur-xl"
+              >
+                <h3 className="text-lg font-semibold text-cyan-200">{service.title}</h3>
+                <p className="mt-3 text-sm text-zinc-300">{service.description}</p>
+              </article>
+            ))}
           </div>
         </section>
 
@@ -327,85 +361,6 @@ function App() {
                 </div>
                 <h3 className="text-lg font-semibold text-zinc-100">{project.title}</h3>
                 <p className="mt-3 text-sm text-zinc-300">{project.description}</p>
-                <div className="mt-5 flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={() => toggleProjectStatus(project.title)}
-                    className="rounded-full border border-cyan-300/35 bg-cyan-300/10 px-3.5 py-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-cyan-100 transition hover:bg-cyan-300/20"
-                  >
-                    {openStatusCards[project.title] ? 'Hide Status' : 'Check Status'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => toggleProjectTechStack(project.title)}
-                    className="rounded-full border border-violet-300/35 bg-violet-300/10 px-3.5 py-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-violet-100 transition hover:bg-violet-300/20"
-                  >
-                    {openTechStackCards[project.title] ? 'Hide Tech Stack' : 'Tech Stack'}
-                  </button>
-                </div>
-
-                {openStatusCards[project.title] ? (
-                  <div className="mt-4 rounded-xl border border-cyan-300/25 bg-zinc-900/70 p-4 text-sm text-zinc-300">
-                    {project.status ? (
-                      <>
-                        <p>
-                          <span className="font-semibold text-cyan-200">Stage:</span> {project.status.stage}
-                        </p>
-                        <p>
-                          <span className="font-semibold text-cyan-200">Momentum:</span> {project.status.momentum}
-                        </p>
-                        <p>
-                          <span className="font-semibold text-cyan-200">Maturity:</span> {project.status.maturity}
-                        </p>
-                      </>
-                    ) : (
-                      <p>Status will be added soon.</p>
-                    )}
-                  </div>
-                ) : null}
-
-                {openTechStackCards[project.title] ? (
-                  <div className="mt-4 rounded-xl border border-violet-300/30 bg-gradient-to-br from-violet-500/10 to-zinc-900/80 p-4 text-sm text-zinc-300 shadow-[0_0_0_1px_rgba(167,139,250,0.12),0_10px_24px_rgba(76,29,149,0.2)]">
-                    {project.techStack && project.techStack.length > 0 ? (
-                      <>
-                        <div className="mb-3 flex items-center justify-between gap-3">
-                          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-violet-200">
-                            Tech Stack
-                          </p>
-                        </div>
-                        <div className="flex flex-wrap gap-2">
-                          {project.techStack.map((tech) => (
-                            <span
-                              key={`${project.title}-${tech}`}
-                              className="rounded-full border border-violet-200/25 bg-violet-300/12 px-3 py-1 text-xs font-medium text-violet-100"
-                            >
-                              {tech}
-                            </span>
-                          ))}
-                        </div>
-                      </>
-                    ) : (
-                      <p className="rounded-lg border border-dashed border-violet-200/25 px-3 py-2 text-xs text-violet-200/90">
-                        Tech stack will be added soon.
-                      </p>
-                    )}
-                  </div>
-                ) : null}
-              </article>
-            ))}
-          </div>
-        </section>
-
-        <section id="services" className="space-y-6">
-          <h2 className="text-2xl font-semibold sm:text-3xl">Services</h2>
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-            {services.map((service) => (
-              <article
-                key={service.title}
-                className="rounded-2xl border border-white/15 bg-white/[0.06] p-5 backdrop-blur-xl"
-              >
-                <h3 className="text-lg font-semibold text-cyan-200">{service.title}</h3>
-                <p className="mt-3 text-sm text-zinc-300">{service.description}</p>
               </article>
             ))}
           </div>
