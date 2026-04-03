@@ -103,6 +103,10 @@ function App() {
   
   const heroSectionRef = useRef(null)
   const [frameIndex, setFrameIndex] = useState(0)
+  const loadedFramesRef = useRef(new Set([0]))
+  const targetFrameRef = useRef(0)
+  const rafIdRef = useRef(null)
+  const preloadedImagesRef = useRef([])
 
   // Assuming you have ~240 frames like your previous setup. You can adjust "length" here if you drop in more/less frames.
   const heroFrames = useMemo(
@@ -115,19 +119,71 @@ function App() {
   )
 
   useEffect(() => {
-    // Preload the first few frames for responsiveness
-    heroFrames.slice(0, 40).forEach((src) => {
+    const preloadedImages = []
+
+    heroFrames.forEach((src, index) => {
       const preloadedImage = new Image()
+      preloadedImage.decoding = 'async'
       preloadedImage.src = src
+      preloadedImage.onload = () => {
+        loadedFramesRef.current.add(index)
+      }
+      preloadedImages.push(preloadedImage)
     })
+
+    preloadedImagesRef.current = preloadedImages
+
+    return () => {
+      preloadedImagesRef.current.forEach((image) => {
+        image.onload = null
+      })
+      preloadedImagesRef.current = []
+    }
   }, [heroFrames])
+
+  useEffect(() => {
+    return () => {
+      if (rafIdRef.current) {
+        cancelAnimationFrame(rafIdRef.current)
+      }
+    }
+  }, [])
 
   const { scrollYProgress } = useScroll()
 
   useMotionValueEvent(scrollYProgress, 'change', (latest) => {
     // latest goes from 0.0 at top of the page to 1.0 at bottom of the page
     const frameFloat = latest * (heroFrames.length - 1)
-    setFrameIndex(Math.floor(frameFloat))
+    targetFrameRef.current = Math.round(frameFloat)
+
+    if (rafIdRef.current) {
+      return
+    }
+
+    rafIdRef.current = requestAnimationFrame(() => {
+      rafIdRef.current = null
+
+      let nextFrame = targetFrameRef.current
+
+      if (!loadedFramesRef.current.has(nextFrame)) {
+        for (let offset = 1; offset < heroFrames.length; offset += 1) {
+          const lower = nextFrame - offset
+          const upper = nextFrame + offset
+
+          if (lower >= 0 && loadedFramesRef.current.has(lower)) {
+            nextFrame = lower
+            break
+          }
+
+          if (upper < heroFrames.length && loadedFramesRef.current.has(upper)) {
+            nextFrame = upper
+            break
+          }
+        }
+      }
+
+      setFrameIndex((currentFrame) => (currentFrame === nextFrame ? currentFrame : nextFrame))
+    })
   })
 
   const toggleProjectStatus = (projectTitle) => {
@@ -153,7 +209,7 @@ function App() {
           alt="Full page scroll-reactive background"
           className="h-full w-full object-cover"
           loading="eager"
-          decoding="async"
+          decoding="sync"
         />
         <div className="absolute inset-0 bg-gradient-to-b from-zinc-950/75 via-zinc-950/65 to-zinc-950/95" />
         <div className="absolute inset-0 bg-[radial-gradient(circle_at_18%_18%,rgba(20,184,166,0.30),transparent_40%),radial-gradient(circle_at_76%_26%,rgba(6,182,212,0.22),transparent_40%)]" />
